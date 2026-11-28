@@ -10,7 +10,9 @@
 ||   read-until-silence discovery replies, ~1 ms inter-chunk ||
 ||   pacing. Reconnect policy follows sgtaziz/lian-li-linux: ||
 ||   disconnect-class errors drop the handles and the next   ||
-||   operation reopens once after a short backoff.           ||
+||   operation reopens once after a short backoff. Timeouts  ||
+||   keep the handles; the runtime drops them itself         ||
+||   (DropConnection, P-10) when failures persist.           ||
 ||                                                           ||
 ||   This file is part of the OpenRGB project                ||
 ||   SPDX-License-Identifier: GPL-2.0-or-later               ||
@@ -64,6 +66,9 @@ namespace LianLiWireless
         bool SendChunks(const std::array<UsbChunk, USB_CHUNKS_PER_PACKET>& chunks) override;
         bool ReadRgbClock(const Mac& master, uint8_t channel, uint32_t& ticks) override;
         uint64_t ConnectionGeneration() const override { return connection_generation; }
+        /* P-10: close the handles (bumps the generation if they were
+           open); the next operation reopens after REOPEN_BACKOFF_MS. */
+        void DropConnection() override { CloseTraced(0); }
 
         const char* LastError() const { return last_error.c_str(); }
         bool        IsOpen()    const { return tx != nullptr && rx != nullptr; }
@@ -71,6 +76,9 @@ namespace LianLiWireless
     private:
         bool EnsureOpen();
         void Close();
+        /* Close + a usb_close trace row; rc is the libusb error that
+           forced it, 0 for a runtime drop (DropConnection). */
+        void CloseTraced(int rc);
         bool WriteAll(libusb_device_handle* handle, const uint8_t* data, int len,
                       unsigned timeout_ms);
         /* returns bytes read, 0 on timeout/silence, -1 on hard failure */

@@ -31,6 +31,11 @@
 ||     foreign_master 0          0             0             ||
 ||     state        old_state     new_state     has_error     ||
 ||     layout_mismatch expected  observed      mb_rgb_sync   ||
+||     usb_open     generation    0             0             ||
+||     usb_close    generation    libusb_rc     0             ||
+||                  (rc 0 = runtime drop, P-10)              ||
+||     fault        1=write_timeout remaining   0             ||
+||     fault_armed  1=write_timeout count       0             ||
 ||                                                           ||
 ||   This file is part of the OpenRGB project                ||
 ||   SPDX-License-Identifier: GPL-2.0-or-later               ||
@@ -39,6 +44,7 @@
 #pragma once
 
 #include "LianLiWirelessService.h"
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -163,6 +169,25 @@ namespace LianLiWireless
 
         uint64_t TraceRows() const;
 
+        /*---------------------------------------------------------*\
+        | P-10 fault injection, for verifying transport recovery    |
+        | on hardware without hardware risk:                        |
+        |   OPENRGB_LIANLI_FAULT=write_timeout:<n>                  |
+        | makes the next n USB bulk writes fail with                |
+        | LIBUSB_ERROR_TIMEOUT without reaching the device. Read    |
+        | once at start-up, beside OPENRGB_LIANLI_TRACE; unset or   |
+        | malformed means no faults.                                |
+        \*---------------------------------------------------------*/
+        /* "write_timeout:<n>", n decimal 0..1000000; false (n = 0)
+           otherwise */
+        static bool ParseFaultSpec(const char* spec, uint64_t& write_timeouts);
+        /* (re)reads OPENRGB_LIANLI_FAULT; the constructor calls it
+           once, tests call it after setting the variable */
+        void        ArmFaultsFromEnv();
+        /* true (and consumes one) while write-timeout faults remain */
+        bool        TakeWriteTimeoutFault();
+        uint64_t    PendingWriteTimeoutFaults() const;
+
     private:
         Diagnostics();
         ~Diagnostics();
@@ -177,6 +202,7 @@ namespace LianLiWireless
         mutable std::mutex   mutex;
         DiagCounters         counters;
         std::unique_ptr<TraceSink> sink;
+        std::atomic<uint64_t> write_timeout_faults{0};
     };
 
     /*---------------------------------------------------------*\

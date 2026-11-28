@@ -182,6 +182,13 @@ namespace LianLiWireless
                 return Forwarded(inner.ReadRgbClock(m, ch, ticks));
             }
             uint64_t ConnectionGeneration() const override { return inner.ConnectionGeneration(); }
+            /* P-10: one group's TransportFailed closes the shared
+               handles; the generation bump makes the others revalidate */
+            void DropConnection() override
+            {
+                shared_valid = false;
+                inner.DropConnection();
+            }
 
             bool Forwarded(bool ok)
             {

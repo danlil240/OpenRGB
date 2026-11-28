@@ -167,6 +167,19 @@ void WirelessRuntime::Enter(WirelessState s, const char* err)
 
 void WirelessRuntime::TransportFailed(const char* err)
 {
+    /*---------------------------------------------------------*\
+    | P-10: max_send_failures consecutive failures (or three    |
+    | unreadable identities) mean the handles themselves may be |
+    | stuck -- e.g. every write timing out, which the link does |
+    | not treat as a reason to close. Drop them, so the retry   |
+    | after reconnect_ms re-enumerates and reopens (link        |
+    | backoff permitting). The close bumps the shared link's    |
+    | generation: peer groups revalidate, they do not fail.     |
+    | Only this non-terminal path drops; terminal wedges        |
+    | (N01 RearmTerminal) are observation verdicts and leave    |
+    | the link alone.                                           |
+    \*---------------------------------------------------------*/
+    link.DropConnection();
     have_sighting = false;
     Enter(WirelessState::Failed, err);
     retry_transport = true;
