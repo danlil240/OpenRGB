@@ -350,6 +350,17 @@ void WirelessRuntime::Tick()
         }
         RetryTransport();
     }
+    /* P-10 fault hook: armed faults (OPENRGB_LIANLI_FAULT) wait for a
+       settled group, so they hit recovery and not detection. No-op
+       when none are armed. */
+    if(!Confirmed())
+    {
+        confirmed_since_ms = now;
+    }
+    else if(now - confirmed_since_ms >= cfg.fault_hold_ms)
+    {
+        Diagnostics::Get().ActivateFaults();
+    }
     if(master_known && connection_generation != link.ConnectionGeneration())
     {
         RevalidateTransport("shared USB connection changed");

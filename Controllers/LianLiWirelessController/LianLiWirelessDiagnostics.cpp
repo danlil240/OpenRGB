@@ -112,6 +112,7 @@ void Diagnostics::ArmFaultsFromEnv()
 {
     uint64_t n = 0;
     ParseFaultSpec(std::getenv("OPENRGB_LIANLI_FAULT"), n);
+    faults_active.store(false);
     write_timeout_faults.store(n);
     if(n > 0)
     {
@@ -119,8 +120,26 @@ void Diagnostics::ArmFaultsFromEnv()
     }
 }
 
+void Diagnostics::ActivateFaults()
+{
+    const uint64_t left = write_timeout_faults.load();
+    if(left > 0 && !faults_active.exchange(true))
+    {
+        Trace("fault_active", 1, (long long)left, 0);
+    }
+}
+
+bool Diagnostics::FaultsActive() const
+{
+    return faults_active.load();
+}
+
 bool Diagnostics::TakeWriteTimeoutFault()
 {
+    if(!faults_active.load())
+    {
+        return false;
+    }
     uint64_t left = write_timeout_faults.load();
     while(left > 0)
     {

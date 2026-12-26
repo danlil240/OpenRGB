@@ -115,6 +115,7 @@ namespace LianLiWireless
         uint64_t rearm_ms         = 30000;  /* first timed re-arm of a terminal wedge */
         uint64_t rearm_max_ms     = 240000; /* timed re-arm backoff ceiling          */
         uint64_t rearm_stable_ms  = 30000;  /* Holding this long resets the backoff  */
+        uint64_t fault_hold_ms    = 5000;   /* confirmed this long: lets armed test faults fire (P-10) */
     };
 
     /*---------------------------------------------------------*\
@@ -257,6 +258,7 @@ namespace LianLiWireless
         uint64_t             next_rearm_ms = 0;
         uint64_t             rearm_delay_ms = 0;
         uint64_t             holding_since_ms = 0;
+        uint64_t             confirmed_since_ms = 0; /* last Tick that was not Confirmed */
         WedgeCause           wedge_cause = WedgeCause::None;
         /* New intent re-armed a TransmitterIdentity wedge: the next
            Boot adopts the transmitter present then. */

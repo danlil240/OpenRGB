@@ -36,6 +36,7 @@
 ||                  (rc 0 = runtime drop, P-10)              ||
 ||     fault        1=write_timeout remaining   0             ||
 ||     fault_armed  1=write_timeout count       0             ||
+||     fault_active 1=write_timeout count       0             ||
 ||                                                           ||
 ||   This file is part of the OpenRGB project                ||
 ||   SPDX-License-Identifier: GPL-2.0-or-later               ||
@@ -176,7 +177,11 @@ namespace LianLiWireless
         | makes the next n USB bulk writes fail with                |
         | LIBUSB_ERROR_TIMEOUT without reaching the device. Read    |
         | once at start-up, beside OPENRGB_LIANLI_TRACE; unset or   |
-        | malformed means no faults.                                |
+        | malformed means no faults. Armed faults wait until a      |
+        | group has held its confirmed upload for fault_hold_ms     |
+        | (WirelessRuntime::Tick): fired from the first write, they |
+        | would only fail detection, which gives up on one failed   |
+        | identity read, and never reach the runtime's recovery.    |
         \*---------------------------------------------------------*/
         /* "write_timeout:<n>", n decimal 0..1000000; false (n = 0)
            otherwise */
@@ -184,7 +189,11 @@ namespace LianLiWireless
         /* (re)reads OPENRGB_LIANLI_FAULT; the constructor calls it
            once, tests call it after setting the variable */
         void        ArmFaultsFromEnv();
-        /* true (and consumes one) while write-timeout faults remain */
+        /* lets the armed faults fire from the next write on */
+        void        ActivateFaults();
+        bool        FaultsActive() const;
+        /* true (and consumes one) while active write-timeout faults
+           remain */
         bool        TakeWriteTimeoutFault();
         uint64_t    PendingWriteTimeoutFaults() const;
 
@@ -203,6 +212,7 @@ namespace LianLiWireless
         DiagCounters         counters;
         std::unique_ptr<TraceSink> sink;
         std::atomic<uint64_t> write_timeout_faults{0};
+        std::atomic<bool>     faults_active{false};
     };
 
     /*---------------------------------------------------------*\
