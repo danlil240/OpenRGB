@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 
 using namespace LianLiWireless;
@@ -71,6 +72,70 @@ Diagnostics::Diagnostics()
     {
         OpenTrace(path, EnvRows("OPENRGB_LIANLI_TRACE_MAX_ROWS", DEFAULT_MAX_ROWS));
     }
+    ArmFaultsFromEnv();
+}
+
+bool Diagnostics::ParseFaultSpec(const char* spec, uint64_t& write_timeouts)
+{
+    static const char PREFIX[]   = "write_timeout:";
+    constexpr size_t  PREFIX_LEN = sizeof(PREFIX) - 1;
+    constexpr uint64_t MAX_FAULTS = 1000000;
+
+    write_timeouts = 0;
+    if(spec == nullptr || std::strncmp(spec, PREFIX, PREFIX_LEN) != 0)
+    {
+        return false;
+    }
+    const char* digits = spec + PREFIX_LEN;
+    if(*digits == '\0')
+    {
+        return false;
+    }
+    uint64_t n = 0;
+    for(const char* p = digits; *p != '\0'; ++p)
+    {
+        if(*p < '0' || *p > '9')
+        {
+            return false;
+        }
+        n = n * 10 + (uint64_t)(*p - '0');
+        if(n > MAX_FAULTS)
+        {
+            return false;
+        }
+    }
+    write_timeouts = n;
+    return true;
+}
+
+void Diagnostics::ArmFaultsFromEnv()
+{
+    uint64_t n = 0;
+    ParseFaultSpec(std::getenv("OPENRGB_LIANLI_FAULT"), n);
+    write_timeout_faults.store(n);
+    if(n > 0)
+    {
+        Trace("fault_armed", 1, (long long)n, 0);
+    }
+}
+
+bool Diagnostics::TakeWriteTimeoutFault()
+{
+    uint64_t left = write_timeout_faults.load();
+    while(left > 0)
+    {
+        if(write_timeout_faults.compare_exchange_weak(left, left - 1))
+        {
+            Trace("fault", 1, (long long)(left - 1), 0);
+            return true;
+        }
+    }
+    return false;
+}
+
+uint64_t Diagnostics::PendingWriteTimeoutFaults() const
+{
+    return write_timeout_faults.load();
 }
 
 Diagnostics::~Diagnostics()

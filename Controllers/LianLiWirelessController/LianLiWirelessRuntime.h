@@ -56,6 +56,12 @@ namespace LianLiWireless
         /* Changes whenever a shared link drops/reopens its USB handles.
            Access is serialized by the service worker with all link I/O. */
         virtual uint64_t ConnectionGeneration() const { return 0; }
+        /* P-10: the runtime gave up on the current USB handles (a
+           persistent failure, TransportFailed). Close them so the next
+           operation re-enumerates and reopens after the link's own
+           backoff; a real close bumps ConnectionGeneration, so peer
+           groups revalidate. No-op for links without handles. */
+        virtual void DropConnection() {}
         virtual ~IWirelessLink() = default;
     };
 

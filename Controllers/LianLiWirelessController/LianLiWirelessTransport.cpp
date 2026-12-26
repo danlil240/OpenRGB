@@ -24,7 +24,17 @@ namespace
 {
     constexpr uint8_t  EP_OUT               = 0x01;
     constexpr uint8_t  EP_IN                = 0x81;
-    constexpr unsigned WRITE_TIMEOUT_MS     = 1000;
+    /*-----------------------------------------------------------------*\
+    | P-10: a write is one 64-byte bulk OUT. Measured on hardware, a    |
+    | whole 4-chunk usb_send batch takes ~8.5 ms (6 ms of it fixed      |
+    | sleeps) and the slowest admitted upload (4 batches) 53.7 ms       |
+    | (docs/benchmarks/baseline.md, mixed-and-soak.md), so one write    |
+    | is well under 50 ms even at its worst. 200 ms is >4x that worst   |
+    | case; a stuck write now holds the service worker -- and every     |
+    | other group -- for 200 ms instead of 1 s, and the five failures   |
+    | before TransportFailed cost ~1 s instead of ~5 s.                 |
+    \*-----------------------------------------------------------------*/
+    constexpr unsigned WRITE_TIMEOUT_MS     = 200;
     constexpr unsigned QUERY_TIMEOUT_MS     = 1000;
     constexpr unsigned REPLY_FIRST_MS       = 100;
     constexpr unsigned REPLY_NEXT_MS        = 20;
@@ -137,6 +147,18 @@ LianLiWirelessUsbLink::~LianLiWirelessUsbLink()
     Close();
 }
 
+void LianLiWirelessUsbLink::CloseTraced(int rc)
+{
+    /* Not used by the destructor: the link can outlive the
+       Diagnostics singleton at process exit. */
+    if(tx != nullptr || rx != nullptr)
+    {
+        Close();
+        Diagnostics::Get().Trace("usb_close", (long long)connection_generation,
+                                 rc, 0);
+    }
+}
+
 void LianLiWirelessUsbLink::Close()
 {
     if(tx != nullptr || rx != nullptr)
@@ -164,7 +186,7 @@ bool LianLiWirelessUsbLink::Fail(const char* what, int rc)
     last_error = buf;
     if(NeedsReopen(rc))
     {
-        Close();
+        CloseTraced(rc);
     }
     return false;
 }
@@ -280,6 +302,7 @@ bool LianLiWirelessUsbLink::EnsureOpen()
     tx = new_tx;
     rx = new_rx;
     ++connection_generation;
+    Diagnostics::Get().Trace("usb_open", (long long)connection_generation, 0, 0);
     return true;
 }
 
@@ -305,6 +328,19 @@ bool LianLiWirelessUsbLink::WriteAll(libusb_device_handle* handle,
                                      const uint8_t* data, int len,
                                      unsigned timeout_ms)
 {
+    /*---------------------------------------------------------*\
+    | P-10 fault hook (OPENRGB_LIANLI_FAULT=write_timeout:<n>): |
+    | the next n bulk writes time out without touching the      |
+    | device. The fault still waits out the write timeout, so   |
+    | it also reproduces how long a stuck write holds the       |
+    | worker. Off unless the variable is set.                   |
+    \*---------------------------------------------------------*/
+    if(Diagnostics::Get().TakeWriteTimeoutFault())
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(timeout_ms));
+        return Fail("USB write", LIBUSB_ERROR_TIMEOUT);
+    }
+
     int transferred = 0;
     int rc = libusb_bulk_transfer(handle, EP_OUT, const_cast<uint8_t*>(data),
                                   len, &transferred, timeout_ms);
