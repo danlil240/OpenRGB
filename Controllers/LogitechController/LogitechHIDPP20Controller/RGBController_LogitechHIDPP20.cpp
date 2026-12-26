@@ -2271,115 +2271,156 @@ void RGBController_LogitechHIDPP20::DeviceUpdateLEDs()
     }
 
     /*-----------------------------------------------------*\
-    | Feature 0x8080 (Per Key Lighting). Delta against      |
-    | sent_colors grouped by keyType, then one FlushLEDS.   |
-    | led_to_keytype_keyid_8080 (built in SetupZones8080)   |
-    | maps each LED to its wire (keyType, keyId).           |
+    | Feature 0x8080 (Per Key Lighting). Keys that changed  |
+    | since the last committed frame, grouped by keyType,   |
+    | then one FlushLEDS. led_to_keytype_keyid_8080 (built  |
+    | in SetupZones8080) maps each LED to its wire          |
+    | (keyType, keyId).                                     |
     \*-----------------------------------------------------*/
     if(PerKey8080Capable() && (unsigned int)active_mode < modes.size() &&
        modes[active_mode].color_mode == MODE_COLORS_PER_LED)
     {
         std::vector<RGBColor> snapshot(colors.begin(), colors.end());
 
-        int  brightness     = controller->GetDimBrightness();
-        bool kt40_id12_only = (caps.quirks & HIDPP20_QUIRK_8080_KEYTYPE40_ID12_ONLY) != 0;
+        int brightness = controller->GetDimBrightness();
+
+        if(brightness < 100)
+        {
+            for(size_t i = 0; i < snapshot.size(); i++)
+            {
+                uint8_t r = RGBGetRValue(snapshot[i]) * brightness / 100;
+                uint8_t g = RGBGetGValue(snapshot[i]) * brightness / 100;
+                uint8_t b = RGBGetBValue(snapshot[i]) * brightness / 100;
+                snapshot[i] = ToRGBColor(r, g, b);
+            }
+        }
 
         /*-------------------------------------------------*\
-        | Re-initialization (reconnect, wake from sleep):   |
-        | the device state is unknown, repaint in full.     |
-        | The other full-repaint triggers are the existing  |
-        | sent_colors.clear() sites (SetupZones, Direct,    |
-        | ReapplyActiveMode after ClaimSWControlIfNeeded),  |
-        | the HIDPP20_UNCOMMITTED fill on wake, and the     |
-        | timed refresh below. A dim change re-sends every  |
-        | lit key by itself: sent_colors holds the dimmed   |
-        | wire colors.                                      |
+        | Device state is unknown after a reconnect or      |
+        | wake, send everything.                            |
         \*-------------------------------------------------*/
         uint32_t gen = controller->GetInitGeneration();
 
         if(gen != last_init_gen)
         {
             sent_colors.clear();
+            resync_cursor = 0;
             last_init_gen = gen;
         }
 
-        /*-------------------------------------------------*\
-        | Timed full refresh (HIDPP20_8080_FULL_REFRESH_MS, |
-        | 2 s placeholder): the safety net against a        |
-        | competing writer and against a frame the          |
-        | keyboard dropped silently, since fn3 ACKs are     |
-        | not read yet.                                     |
-        \*-------------------------------------------------*/
-        std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
-        uint64_t since_full_ms = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
-                                     now - last_full_8080).count();
-        bool     refresh_due   = (last_full_8080 == std::chrono::steady_clock::time_point()) ||
-                                 LogitechPerKey8080Plan::RefreshDue(since_full_ms, full_refresh_ms_8080);
-        bool     full          = LogitechPerKey8080Plan::IsFullRepaint(sent_colors, snapshot.size(), refresh_due);
+        bool full_update = (sent_colors.size() != snapshot.size());
 
-        /*-------------------------------------------------*\
-        | LogitechPerKey8080Plan groups the changed LEDs    |
-        | (all of them on a full repaint) by keyType        |
-        | (order of first appearance), skips unaddressable  |
-        | LEDs (keyType 0 + keyId 0, present in the matrix  |
-        | but not enumerated on the device), applies the    |
-        | dim brightness and the G410 filter, and chunks    |
-        | at 14 keys. The 2 ms gap per frame stays.         |
-        \*-------------------------------------------------*/
-        std::vector<LogitechPerKey8080Frame> frames =
-            LogitechPerKey8080Plan::PlanLeds(snapshot, led_to_keytype_keyid_8080,
-                                             brightness, kt40_id12_only,
-                                             sent_colors, refresh_due);
-
-        /*-------------------------------------------------*\
-        | A full repaint commits whenever at least one LED  |
-        | is addressable, even when the G410 filter left    |
-        | no frame, as before the delta. A delta with       |
-        | nothing changed sends nothing at all.             |
-        \*-------------------------------------------------*/
-        bool any_addressable = false;
-
-        for(size_t i = 0; i < snapshot.size() && i < led_to_keytype_keyid_8080.size(); i++)
+        if(full_update)
         {
-            if(led_to_keytype_keyid_8080[i].first != 0 || led_to_keytype_keyid_8080[i].second != 0)
+            sent_colors.assign(snapshot.size(), HIDPP20_UNCOMMITTED);
+        }
+
+        size_t led_count = std::min(snapshot.size(), led_to_keytype_keyid_8080.size());
+
+        std::vector<size_t> frame_leds;
+        std::vector<bool>   in_frame(led_count, false);
+
+        for(size_t i = 0; i < led_count; i++)
+        {
+            if(led_to_keytype_keyid_8080[i].first == 0 && led_to_keytype_keyid_8080[i].second == 0)
             {
-                any_addressable = true;
-                break;
+                continue;
+            }
+
+            if(snapshot[i] != sent_colors[i])
+            {
+                frame_leds.push_back(i);
+                in_frame[i] = true;
             }
         }
 
-        bool              sent      = !frames.empty() || (full && any_addressable);
-        std::vector<bool> written;
-        bool              committed = false;
-
-        if(sent)
+        /*-------------------------------------------------*\
+        | Rolling resync (see HIDPP20_RESYNC_KEYS_MIN): an  |
+        | ACK proves the write arrived, not that the key    |
+        | took it, so the least recently visited keys go    |
+        | out again whether or not they look clean.         |
+        \*-------------------------------------------------*/
+        if(!full_update && led_count > 0)
         {
-            written   = controller->SetPerKey8080(frames);
-            committed = controller->PerKeyCommit8080();
+            unsigned int budget = (frame_leds.size() <= HIDPP20_RESYNC_QUIET_ZONES)
+                                ? HIDPP20_RESYNC_KEYS_MAX
+                                : HIDPP20_RESYNC_KEYS_MIN;
+            unsigned int added  = 0;
 
-            /*---------------------------------------------*\
-            | Advance sent_colors for the frames that went  |
-            | out and committed; anything else is marked    |
-            | HIDPP20_UNCOMMITTED and rides the next delta. |
-            \*---------------------------------------------*/
-            LogitechPerKey8080Plan::Settle(frames, written, committed, sent_colors,
-                                           snapshot.size(), HIDPP20_UNCOMMITTED);
-        }
+            for(size_t scanned = 0; scanned < led_count && added < budget; scanned++)
+            {
+                size_t idx = resync_cursor % led_count;
 
-        if(full)
-        {
-            last_full_8080 = now;
+                resync_cursor++;
+
+                if(in_frame[idx] ||
+                   (led_to_keytype_keyid_8080[idx].first == 0 && led_to_keytype_keyid_8080[idx].second == 0))
+                {
+                    continue;
+                }
+
+                frame_leds.push_back(idx);
+                in_frame[idx] = true;
+                added++;
+            }
         }
 
         /*-------------------------------------------------*\
-        | Link summary: wall time of this update, planning  |
-        | through settle (dominated by the per-frame gap    |
-        | and the ACKed FlushLEDS).                         |
+        | Group the frame's LEDs by keyType, preserving     |
+        | keyType order of first appearance. Unaddressable  |
+        | LEDs (keyType 0 + keyId 0, present in the matrix  |
+        | but not enumerated on the device) never get here. |
         \*-------------------------------------------------*/
-        uint64_t send_us = (uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(
-                               std::chrono::steady_clock::now() - now).count();
+        std::vector<std::pair<uint16_t, std::vector<std::pair<uint8_t, RGBColor>>>> by_type;
+        std::map<uint16_t, size_t> type_slot;
 
-        controller->NotePerKey8080Update(full, frames, written, sent, committed, send_us);
+        for(size_t i : frame_leds)
+        {
+            uint16_t key_type = led_to_keytype_keyid_8080[i].first;
+            uint8_t  key_id   = led_to_keytype_keyid_8080[i].second;
+            RGBColor color    = snapshot[i];
+
+            std::map<uint16_t, size_t>::iterator slot = type_slot.find(key_type);
+
+            if(slot == type_slot.end())
+            {
+                type_slot[key_type] = by_type.size();
+                by_type.emplace_back(key_type, std::vector<std::pair<uint8_t, RGBColor>>());
+                slot = type_slot.find(key_type);
+            }
+
+            by_type[slot->second].second.emplace_back(key_id, color);
+        }
+
+        if(!by_type.empty())
+        {
+            /*---------------------------------------------*\
+            | The ACKs carry no key identity: a frame that  |
+            | did not fully land leaves all of its keys     |
+            | uncommitted for the next delta, and the retry |
+            | paint sends them when no next frame comes (a  |
+            | static color is painted once).                |
+            \*---------------------------------------------*/
+            bool landed = controller->SetPerKey8080(by_type);
+
+            for(size_t i : frame_leds)
+            {
+                sent_colors[i] = landed ? snapshot[i] : HIDPP20_UNCOMMITTED;
+            }
+
+            if(landed)
+            {
+                controller->CancelRetryPaint();
+            }
+            else
+            {
+                controller->ScheduleRetryPaint();
+            }
+        }
+        else
+        {
+            controller->CancelRetryPaint();
+        }
 
         return;
     }
@@ -3063,10 +3104,7 @@ void RGBController_LogitechHIDPP20::DeviceUpdateMode()
 
             if(!by_type.empty())
             {
-                bool kt40_id12_only = (caps.quirks & HIDPP20_QUIRK_8080_KEYTYPE40_ID12_ONLY) != 0;
-
-                controller->SetPerKey8080(LogitechPerKey8080Plan::ChunkGroups(by_type, kt40_id12_only));
-                controller->PerKeyCommit8080();
+                controller->SetPerKey8080(by_type);
             }
 
             return;

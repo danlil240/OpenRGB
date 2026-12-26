@@ -730,6 +730,30 @@ keyboard_keymap_overlay_values g814jv_lightbar_layout
 };
 
 
+/*-------------------------------------------------------------*\
+|  ASUS ROG Zephyrus G16 (GU603VV)                              |
+|                                                               |
+|  GU603VV has a 1-zone RGB keyboard.                           |
+\*-------------------------------------------------------------*/
+keyboard_keymap_overlay_values gu603vv_keyboard_layout
+{
+    KEYBOARD_SIZE_EMPTY,
+    {
+        {   /* Values not set in empty keyboard */   },
+        {
+            /* Add more regional layout fixes here */
+        }
+    },
+    {
+        /*-------------------------------------------------------------------------------------------------------------------------------------*\
+        | Edit Keys                                                                                                                             |
+        |   Zone,   Row,    Column,     Value,      Key,                        Alternate Name,             OpCode,                             |
+        \*-------------------------------------------------------------------------------------------------------------------------------------*/
+        {   0,      0,       0,           0,        ZONE_EN_KEYBOARD,           KEY_EN_UNUSED,              KEYBOARD_OPCODE_INSERT_SHIFT_RIGHT, },
+    }
+};
+
+
 /*-------------------------------------------------------------------------*\
 |  AURA CORE LAPTOP DEVICES                                                 |
 \*-------------------------------------------------------------------------*/
@@ -831,6 +855,23 @@ static const aura_core_laptop_device g614jz_device =
 };
 
 /*-------------------------------------------------------------*\
+|  ASUS ROG Strix G16 G614PM                                    |
+|  Uses G614JZ keyboard and lightbar layouts                    |
+\*-------------------------------------------------------------*/
+static const aura_core_laptop_device g614pm_device =
+{
+    "G614PM",
+    {
+        &g614jz_keyboard_zone,
+        &g614jz_lightbar_zone,
+        nullptr,
+        nullptr,
+        nullptr,
+        nullptr
+    }
+};
+
+/*-------------------------------------------------------------*\
 |  ASUS ROG Strix SCAR G713RW                                   |
 |                                                               |
 |  Zone "Keyboard"                                              |
@@ -908,6 +949,38 @@ static const aura_core_laptop_device g733qr_device =
 };
 
 /*-------------------------------------------------------------*\
+|  ASUS ROG Strix SCAR 17 X3D (G733PYV)                         |
+|                                                               |
+|  G733PYV uses the same Aura Core keyboard and lightbar        |
+|  layout as the G733PZ profile.                                |
+\*-------------------------------------------------------------*/
+static const aura_core_laptop_device g733pyv_device =
+{
+    "G733PYV",
+    {
+        &g713rw_keyboard_zone,
+        &g733qr_lightbar_zone,
+        nullptr,
+        nullptr,
+        nullptr,
+        nullptr
+    }
+};
+
+static const aura_core_laptop_device g733pz_device =
+{
+    "G733PZ",
+    {
+        &g713rw_keyboard_zone,
+        &g733qr_lightbar_zone,
+        nullptr,
+        nullptr,
+        nullptr,
+        nullptr
+    }
+};
+
+/*-------------------------------------------------------------*\
 |  ASUS ROG Strix G18 (G814JV)                                  |
 |                                                               |
 |  Zone "Keyboard"                                              |
@@ -959,6 +1032,32 @@ static const aura_core_laptop_device g814jir_device =
     }
 };
 
+/*-------------------------------------------------------------*\
+|  ASUS ROG Zephyrus G16 (GU603VV)                              |
+|                                                               |
+|  Zone "Keyboard"                                              |
+|       Single                                                  |
+|       1 Key                                                   |
+\*-------------------------------------------------------------*/
+static const aura_core_laptop_zone gu603vv_keyboard_zone =
+{
+    ZONE_EN_KEYBOARD,
+    &gu603vv_keyboard_layout
+};
+
+static const aura_core_laptop_device gu603vv_device =
+{
+    "GU603VV",
+    {
+        &gu603vv_keyboard_zone,
+        nullptr,
+        nullptr,
+        nullptr,
+        nullptr,
+        nullptr
+    }
+};
+
 /*-------------------------------------------------------------------------*\
 |  DEVICE MASTER LIST                                                       |
 \*-------------------------------------------------------------------------*/
@@ -970,10 +1069,14 @@ const aura_core_laptop_device* aura_core_laptop_device_list_data[] =
     &g533zm_device,
     &g533zw_device,
     &g614jz_device,
+    &g614pm_device,
     &g713rw_device,
+    &g733pyv_device,
     &g733qr_device,
+    &g733pz_device,
     &g814jv_device,
     &g814jir_device,
+    &gu603vv_device,
 };
 
 const unsigned int AURA_CORE_LAPTOP_DEVICE_COUNT = (sizeof(aura_core_laptop_device_list_data) / sizeof(aura_core_laptop_device_list_data[ 0 ]));
