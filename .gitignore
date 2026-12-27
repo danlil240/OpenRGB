@@ -10,6 +10,9 @@ OpenRGB-baseline-backup/
 debian/changelog
 fedora/OpenRGB.spec
 OpenRGB_resource.rc
+# Runtime state of a backend started from this directory
+/OpenRGB.json
+/logs/
 OpenRGB Windows 32-bit/
 OpenRGB Windows 64-bit/
 
