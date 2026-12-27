@@ -108,6 +108,33 @@ bool Diagnostics::ParseFaultSpec(const char* spec, uint64_t& write_timeouts)
     return true;
 }
 
+bool Diagnostics::ParseUintOverride(const char* raw, uint64_t max, uint64_t& value)
+{
+    if(raw == nullptr || *raw == '\0')
+    {
+        return false;
+    }
+    uint64_t v = 0;
+    for(const char* p = raw; *p != '\0'; ++p)
+    {
+        if(*p < '0' || *p > '9')
+        {
+            return false;
+        }
+        v = v * 10 + (uint64_t)(*p - '0');
+        if(v > max)
+        {
+            return false;
+        }
+    }
+    if(v == 0)
+    {
+        return false;
+    }
+    value = v;
+    return true;
+}
+
 void Diagnostics::ArmFaultsFromEnv()
 {
     uint64_t n = 0;

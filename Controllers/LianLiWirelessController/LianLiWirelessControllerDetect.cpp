@@ -185,6 +185,14 @@ static std::shared_ptr<WirelessServiceContext> BuildWirelessContext()
             LOG_INFO("[Lian Li Wireless] stream_ms override: %ld", v);
         }
     }
+    /* Diagnostic: OPENRGB_LIANLI_RESEND_MS overrides the wait before an
+       unconfirmed upload is sent again (slow-loading experiments). */
+    if(Diagnostics::ParseUintOverride(std::getenv("OPENRGB_LIANLI_RESEND_MS"), 60000,
+                                    cfg.resend_ms))
+    {
+        LOG_INFO("[Lian Li Wireless] resend_ms override: %llu",
+                 (unsigned long long)cfg.resend_ms);
+    }
     ctx->service = std::make_unique<LianLiWirelessService>(ctx->link, ctx->clock, cfg);
 
     for(const WirelessGroupInfo& g : ctx->groups)

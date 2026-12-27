@@ -170,6 +170,10 @@ namespace LianLiWireless
 
         uint64_t TraceRows() const;
 
+        /* A diagnostic numeric override: decimal digits only, 1..max.
+           False (value untouched) for anything else. */
+        static bool ParseUintOverride(const char* raw, uint64_t max, uint64_t& value);
+
         /*---------------------------------------------------------*\
         | P-10 fault injection, for verifying transport recovery    |
         | on hardware without hardware risk:                        |

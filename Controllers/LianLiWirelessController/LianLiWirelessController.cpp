@@ -14,6 +14,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 
 using namespace LianLiWireless;
 
@@ -39,6 +40,21 @@ static std::vector<uint8_t> CompressTimed(const uint8_t* data, size_t len)
 | instances.                                                |
 \*---------------------------------------------------------*/
 static std::atomic<uint32_t> upload_variant{0};
+
+/* Diagnostic: OPENRGB_LIANLI_VARIANT gives every upload of this process
+   the same variant, so a restart test can choose whether the fans get an
+   effect id they held before or a new one. */
+static uint32_t NextUploadVariant()
+{
+    static const uint64_t fixed = []
+    {
+        uint64_t v = 0;
+        Diagnostics::ParseUintOverride(std::getenv("OPENRGB_LIANLI_VARIANT"),
+                                       0xFFFFFFFFull, v);
+        return v;
+    }();
+    return fixed != 0 ? (uint32_t)fixed : upload_variant.fetch_add(1);
+}
 
 LianLiWirelessController::LianLiWirelessController(
         std::shared_ptr<void> owner_ptr, LianLiWirelessService& service_ref,
@@ -78,7 +94,7 @@ void LianLiWirelessController::SetLEDs(const RGBColor* led_colors, size_t count,
         auto upload = std::make_shared<RgbUpload>(
             CompressTimed(payload.data(), payload.size()),
             led_count, 1, timing,
-            upload_variant.fetch_add(1));
+            NextUploadVariant());
 
         service.SetDesired(mac, std::move(upload), revision);
         last_error.clear();
@@ -115,7 +131,7 @@ void LianLiWirelessController::SetFrames(const std::vector<uint8_t>& rgb_frames,
         auto upload = std::make_shared<RgbUpload>(
             CompressTimed(rgb_frames.data(), rgb_frames.size()),
             led_count, frame_count, timing,
-            upload_variant.fetch_add(1));
+            NextUploadVariant());
 
         service.SetDesired(mac, std::move(upload));
         last_error.clear();
@@ -144,7 +160,7 @@ void LianLiWirelessController::SetPlaybackLoop(const PlaybackLoop& loop,
             (uint64_t)loop.rgb.size(), (uint64_t)loop.compressed.size());
         auto upload = std::make_shared<RgbUpload>(loop.compressed, led_count,
             loop.frame_count, loop.timing,
-            upload_variant.fetch_add(1));
+            NextUploadVariant());
         service.SetDesired(mac, std::move(upload), revision);
         last_error.clear();
     }

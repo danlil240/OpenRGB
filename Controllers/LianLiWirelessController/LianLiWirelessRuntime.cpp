@@ -589,6 +589,19 @@ bool WirelessRuntime::PollAndMerge(uint64_t now)
         }
     }
 
+    /* What the group itself reports, before any filtering: a device
+       tick that jumps back means the fans restarted. */
+    if(found != nullptr)
+    {
+        const std::array<uint8_t, 4>& id = found->effect_id;
+        Diagnostics::Get().Trace("sighting", found->fan_count,
+                                 ((long long)id[0] << 24) | ((long long)id[1] << 16)
+                                 | ((long long)id[2] << 8) | (long long)id[3],
+                                 found->device_ticks);
+        Diagnostics::Get().Trace("sighting_rf", found->channel, found->receiver,
+                                 found->cmd_seq);
+    }
+
     /*---------------------------------------------------------*\
     | A matching record with missing/corrupt fields is an       |
     | incomplete observation — the RX table can briefly expose  |

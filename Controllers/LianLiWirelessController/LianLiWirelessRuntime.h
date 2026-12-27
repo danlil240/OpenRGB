@@ -99,7 +99,11 @@ namespace LianLiWireless
            group due in the same step). 0 disables sharing. */
         uint64_t share_window_ms  = 50;
         uint64_t stream_ms        = 25;     /* minimum gap between RGB uploads */
-        uint64_t resend_ms        = 1500;
+        /* From the start of one send of an unconfirmed upload to the
+           start of the next. A 55-packet loop takes ~0.49 s to send.
+           Measured on SL V3 fans (2026-12-26/27): 5000 never loaded one
+           in 240 s (2 starts), 1500 took 2-144 s (6), 600 2-11 s (8). */
+        uint64_t resend_ms        = 600;
         uint64_t keepalive_ms     = 750;
         uint64_t lost_ms          = 8000;
         uint64_t hold_drift_ms    = 400;    /* poll cadence while holding   */
@@ -107,7 +111,10 @@ namespace LianLiWireless
         uint32_t layout_debounce  = 3;      /* consecutive incompatible layouts */
         uint32_t drift_debounce   = 3;      /* consecutive mismatches -> resend */
         uint32_t max_send_failures = 5;     /* transport failures -> Failed  */
-        uint32_t max_resends      = 8;      /* per-upload resend budget      */
+        /* Per-upload resend budget, 12 s at resend_ms. Fans that still
+           show an effect from before a restart are not ours yet, and
+           running out then means Failed until the re-arm. */
+        uint32_t max_resends      = 20;
         /* Pause before a new budget when the budget ran out on an
            upload the fans never fully received (see SendDesired). */
         uint64_t loss_backoff_ms  = 3000;
